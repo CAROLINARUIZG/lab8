@@ -1,136 +1,118 @@
-# Lab 6 — VetClinic: Forms and Full CRUD
+# Lab 8 — VetClinic: Authentication with Devise
 
 ## Objective
 
-In this lab, you will extend the VetClinic application with the remaining RESTful actions — `new`, `create`, `edit`, `update`, and `destroy` — so users can manage records through the browser. You will build forms with `form_with`, protect mass assignment with **strong parameters**, surface validation errors back to the user, and wire the **flash partial** you prepared in Lab 5 to communicate the outcome of each action.
+Add user authentication to the VetClinic application using **Devise**, the standard authentication framework in the Rails ecosystem.
 
-By the end of this lab, the VetClinic application will support full CRUD for Owners, Pets, Vets, and Appointments, with Treatments managed from the Appointment show page.
+By the end of this lab, opening the VetClinic in a private browser window must redirect to a sign-in page, and the application must know **who** is performing each action. The `role` you introduce in this lab will be the foundation for next week's authorization work — but in Lab 8 you will only authenticate users, not yet restrict what each role can do.
+
+This lab is intentionally lighter on step-by-step instructions than previous ones. Devise is exceptionally well documented, and a large part of using it well is learning to navigate its README and wiki. Plan on reading the relevant sections of the documentation before writing code — *not* googling individual error messages once you are stuck.
+
+## Reference Material
+
+Your primary references for this lab live in the Devise repository on GitHub:
+
+- **Devise README** — <https://github.com/heartcombo/devise>
+- **Devise Wiki** — <https://github.com/heartcombo/devise/wiki>
+
+The README in particular covers everything you need for this lab: installation, generating the model, configuring views, strong parameters, controller filters and helpers, and the available test helpers. Treat it as required reading.
+
+Supporting Rails documentation:
+
+- **Active Record Enums** — <https://guides.rubyonrails.org/active_record_querying.html#enums>
 
 ## Setup
 
-In this lab you will continue working on the VetClinic application you built in Lab 5, but you must submit it in a **new repository**. Your Lab 5 repository will not be reviewed for this lab.
+In this lab you will continue working on the VetClinic application you built in Lab 7, but you must submit it in a **new repository**. Your Lab 7 repository will not be reviewed for this lab.
 
 1. **Create a new, empty repository** on GitHub (no README, no .gitignore, no license — completely empty). Make sure it is **public** so the teaching assistant can review it.
 
-2. In your local `vet_clinic` project from Lab 5, add the new repository as a remote and push your code:
+2. In your local `vet_clinic` project from Lab 7, add the new repository as a remote and push your code:
 
 ```bash
 cd vet_clinic
-git remote add lab6 <your-new-repo-url>
-git push -u lab6 main
+git remote add lab8 <your-new-repo-url>
+git push -u lab8 main
 ```
 
 3. Verify on GitHub that your code is now in the new repository.
 
-4. From now on, push your Lab 6 work to this new remote:
+4. From now on, push your Lab 8 work to this new remote:
 
 ```bash
-git push lab6 main
+git push lab8 main
 ```
 
 5. **Submit the link to your new repository on Canvas.**
 
-## Instructions
+## Requirements
 
-### 1. Expand Routes
+The application must satisfy every requirement below. The README of Devise is enough to fulfill all of them; you should not need to copy-paste from blog posts or tutorials.
 
-Update `config/routes.rb` so that Owners, Pets, Vets, and Appointments expose the full set of RESTful actions (no longer restricted to `index` and `show`).
+### Authentication
 
-Treatments should be exposed as a **nested resource under appointments**, so URLs look like `/appointments/:appointment_id/treatments/new`. Treatments are always viewed in the context of their parent appointment, so they do **not** need an `index` action (the appointment show page already lists them) nor a `show` action (the treatment's details fit comfortably in that same list). Expose only the actions needed to manage them: `new`, `create`, `edit`, `update`, and `destroy`.
+- Devise is installed and configured. The default URL options for the development environment are set so that mailer URLs are complete.
+- A `User` model exists, backed by Devise. The default Devise modules (`database_authenticatable`, `registerable`, `recoverable`, `rememberable`, `validatable`) are enabled.
+- An anonymous visitor opening any VetClinic resource page (owners, pets, vets, appointments, treatments) is redirected to the sign-in page. The application's home (root) page remains public.
+- After successful sign-in or sign-out, a flash message confirms the outcome through the same flash partial you wrote in Lab 5.
+- After successful sign-up, the new user is signed in automatically (Devise's default behavior).
 
-Read the Rails guide section on nested resources before deciding on the route structure: <https://guides.rubyonrails.org/routing.html#nested-resources>.
+### User domain fields
 
-### 2. Controller Actions
+The bare Devise user (email + password) is not enough for the VetClinic. The `User` model must also have:
 
-For each of Owners, Pets, Vets, and Appointments, implement the standard seven actions (`index`, `show`, `new`, `create`, `edit`, `update`, `destroy`). For Treatments, implement only `new`, `create`, `edit`, `update`, and `destroy` — there is no `index` or `show` action.
+- `first_name` (string, required).
+- `last_name` (string, required).
+- `role` — an integer enum with three values, in this order: `:owner`, `:vet`, `:admin`.
 
-The Treatments controller behaves slightly differently from the others because every action operates in the context of a parent appointment:
+Constraints on these fields:
 
-- A `before_action` should load the parent appointment from `params[:appointment_id]` and make it available to all actions (e.g., as `@appointment`).
-- `new` and `edit` render forms scoped to that appointment.
-- `create` builds the new treatment through the association (`@appointment.treatments.build(treatment_params)`) so the foreign key is set automatically and cannot be tampered with from the form.
-- `update`, `destroy`, `create` (on success), and `create` (on failure when re-rendering) should all redirect or render in the context of the parent appointment — the success path redirects back to the appointment's show page (where the treatments list lives), and the failure path re-renders the treatment form with `@appointment` still loaded.
+- `first_name` and `last_name` must be validated for presence.
+- `first_name` and `last_name` must be assignable on **sign-up** and on **account update**, alongside the standard Devise parameters. (See the README's *Strong Parameters* section — Devise does **not** permit unknown parameters by default.)
+- `role` must **not** be assignable from any user-facing form. A user must not be able to make themselves an admin by tampering with the sign-up form. Role assignment in this lab happens only through seeds or the Rails console.
 
-Each controller must:
+You do not need to implement any authorization based on `role` yet. The field is stored, not enforced. We will use it in Lab 9 / S12 with CanCanCan.
 
-- Use a `before_action` to load the record from `params[:id]` for the actions that need it (`show`, `edit`, `update`, `destroy`). Avoid duplicating `Model.find(params[:id])` across actions.
-- Define a private `*_params` method that uses **strong parameters** (`params.require(...).permit(...)`) to whitelist only the attributes a user is allowed to set. Never permit foreign keys that should be derived from the URL (for example, `appointment_id` in `TreatmentsController` must come from `params[:appointment_id]`, not from form input).
-- On successful `create`/`update`, redirect to the show page of the affected record and set `flash[:notice]` with a clear success message.
-- On failed `create`/`update` (when validations reject the record), re-render the corresponding form with `status: :unprocessable_entity` so the validation errors are shown to the user. Do **not** redirect on failure.
-- On successful `destroy`, redirect to the resource's index page and set `flash[:notice]`.
+### Views
 
-Read the Rails guide on strong parameters before writing the `*_params` methods: <https://guides.rubyonrails.org/action_controller_overview.html#strong-parameters>.
+- Devise's default views must be generated into your application and styled with Bootstrap, consistent with the forms you built in Lab 6 (`form-control`, `form-label`, `mb-3`, `btn btn-primary`, etc.). At minimum, the **sign-in**, **sign-up**, and **edit account** forms must be styled.
+- Sign-up and edit-account forms include inputs for `first_name` and `last_name`. They do **not** include an input for `role`.
+- Validation errors on Devise forms render through the same `shared/_error_messages` partial you wrote in Lab 6 (or one that produces the same visual result). The look of error states on the sign-up and edit forms must match the look on the rest of the application's forms.
 
-### 3. Forms
+### Navbar
 
-Create `new` and `edit` views for each resource. Both views should render a shared `_form.html.erb` partial so the form markup is defined exactly once per resource.
+The navbar partial from Lab 4 must reflect the authentication state:
 
-Each form must:
+- When signed out: links to sign in and sign up.
+- When signed in: the current user's full name (first + last) and a sign-out control. Sign-out must use the `DELETE` HTTP verb, not `GET`. (See the README's *Controller filters and helpers* section for the route helpers and the *button_to* / Hotwire confirmation pattern from Lab 6 for the DELETE.)
 
-- Use `form_with(model: ...)` so Rails infers the URL and HTTP method automatically (POST for new records, PATCH for existing ones).
-- Use the appropriate form helpers for each attribute type:
-  - `text_field` for short strings (names, phone, email).
-  - `text_area` for longer text (address, appointment reason, treatment notes).
-  - `date_field` for dates without a time component (pet date of birth).
-  - `datetime_field` for date-and-time values (appointment date, treatment `administered_at`).
-  - `number_field` with `step:` for decimals (pet weight).
-  - `collection_select` for foreign keys (a Pet's owner, an Appointment's pet and vet).
-  - `select` with the enum's keys for the appointment status.
-- Style inputs with Bootstrap's form classes (`form-control`, `form-select`, `form-label`, `mb-3` for spacing). Wrap each label/input pair in a `<div class="mb-3">`.
-- Submit with a Bootstrap-styled button (`btn btn-primary`).
+### Seeds
 
-Read the Rails guide on `form_with` before starting: <https://guides.rubyonrails.org/form_helpers.html>.
+`bin/rails db:drop db:create db:migrate db:seed` on a fresh database must create at least three users, one of each role: an admin, a vet, and an owner. Their credentials must be documented in the README so the TA can sign in.
 
-### 4. Validation Error Display
+Passwords must be set through the normal attribute writer Devise expects — never write to `encrypted_password` directly.
 
-When a form is re-rendered after a failed save, the user must see what went wrong.
+### README
 
-Add a shared partial at `app/views/shared/_error_messages.html.erb` that takes a model object as a local variable and, if `object.errors.any?`, renders a Bootstrap `alert-danger` listing every full error message. Render this partial at the top of every `_form.html.erb` partial.
+The project's `README.md` documents:
 
-Additionally, mark each individual field that has an error so the user can see the offending input at a glance. Rails wraps invalid fields in a `<div class="field_with_errors">` automatically — override this behavior in `config/initializers/` so the wrapper instead adds Bootstrap's `is-invalid` class to the input itself, keeping the layout intact.
+- That authentication is required and the application is no longer fully open.
+- The credentials (email + password) of every seeded user.
+- Anything you customized in the Devise flow that the TA should know about (for example, if you overrode the after-sign-in redirect or added any non-default Devise module).
 
-### 5. Links to the New Actions
+## Tips on Reading the Devise Documentation
 
-Update your existing views from Lab 4 so users can reach the new pages:
-
-- On each **index** page, add a "New ..." button at the top linking to the `new` action of that resource.
-- On each **index** page, add an "Edit" and a "Delete" link/button to each row.
-- On each **show** page, add an "Edit" and a "Delete" button.
-- On the **Appointment show page**, add a "New treatment" link, plus "Edit" and "Delete" links on each existing treatment row.
-- The "Delete" button must trigger a DELETE request and prompt for confirmation. Use the `button_to` helper with `method: :delete` and `data: { turbo_confirm: "Are you sure?" }` (or the equivalent without Hotwire if you have not enabled it). Do **not** use a plain `<a>` tag for destructive actions.
-
-Read the Rails guide on link/button helpers and confirmations: <https://guides.rubyonrails.org/working_with_javascript_in_rails.html#confirmations>.
-
-### 6. Flash Messages in Action
-
-The flash partial you added to the layout in Lab 5 is now wired up to real actions. Verify that:
-
-- After creating, updating, or deleting any record, the corresponding success message appears at the top of the next page.
-- After a failed save, the validation errors appear inline in the form (this should **not** use the flash — flash is for outcomes that survive a redirect, while a failed save re-renders the same request).
-- Manually triggering a `flash[:alert]` (for example, by adding a temporary `flash.now[:alert] = "Test"` in any action) renders with `alert-danger` styling.
-
-### 7. Controller Tests
-
-Add controller tests under `test/controllers/` using Minitest. For each of the five resources, write at least:
-
-- One test that hits `index` and asserts a successful response.
-- One test that hits `show` for an existing record.
-- One test that creates a new record with valid params and asserts the redirect plus a flash notice.
-- One test that attempts to create a record with invalid params and asserts the form is re-rendered with `:unprocessable_entity`.
-- One test that updates an existing record with valid params and asserts the redirect.
-- One test that destroys an existing record and asserts the redirect plus that the record is gone.
-
-Use **fixtures** (under `test/fixtures/`) to provide a baseline of records for the tests. Make sure `rails test` runs green.
-
-Read the Rails guide on controller and integration testing before starting: <https://guides.rubyonrails.org/testing.html#functional-tests-for-your-controllers>.
+- The README is organized by *what you want to do* (install, customize views, permit parameters, add controller filters). Use its table of contents — almost every requirement in this lab maps to a specific README heading.
+- When the README points you at a generator command, read what the generator produces *before* using it. `bin/rails generate devise:install` and `bin/rails generate devise User` both create files and print follow-up instructions in the terminal. Read that output.
+- The Devise wiki on GitHub is a deeper, community-maintained reference. It is more useful for *specific scenarios* (overriding controllers, adding fields beyond email/password, customizing redirect paths) than for first-time setup.
+- If the documentation tells you to add something to `ApplicationController` (for example, the `configure_permitted_parameters` filter), put it there — not in each individual controller. Devise is designed to be configured once at the application root.
 
 ## Deliverables
 
-- Full RESTful routes for Owners, Pets, Vets, and Appointments; nested non-display routes for Treatments under Appointments.
-- Controllers implementing the seven (or five, for Treatments) standard actions, with strong parameters and `before_action` for record loading.
-- Shared `_form.html.erb` partials for each resource, used by both `new` and `edit` views, styled with Bootstrap.
-- A shared `_error_messages.html.erb` partial that surfaces validation errors at the top of each form, plus an initializer that marks invalid fields with `is-invalid`.
-- "New", "Edit", and "Delete" links/buttons added to the Lab 4 index and show pages, with destructive actions confirmed and using the DELETE verb.
-- Flash messages displayed after every successful create/update/destroy.
-- A passing controller test suite covering happy and unhappy paths for each resource.
-- Seeds still run cleanly on a fresh database (`rails db:drop db:create db:migrate db:seed`).
+- All requirements in the *Requirements* section above are satisfied.
+- Working sign-up, sign-in, edit-account, sign-out, and password-reset flows, styled with Bootstrap and integrated with the existing flash partial.
+- `User` model with `first_name`, `last_name`, and `role` enum, with proper validations and permitted parameters.
+- All VetClinic resource controllers require authentication; the home page is public.
+- Navbar showing authentication state correctly in both signed-in and signed-out modes.
+- Seeded admin, vet, and owner users, documented in the README.
+- A clean `bin/rails db:drop db:create db:migrate db:seed` run on a fresh database.
